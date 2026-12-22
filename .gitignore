@@ -1,0 +1,17 @@
+*.DS_Store
+*.pyc
+.vscode
+output
+build
+data
+*.ply
+**/PKG-INFO
+**__pycache__**
+*.png
+!assets/**/*.png
+*.out
+*.npz
+**/tmp
+outputs
+results
+submodules/raytracing/eigen-3.3.7/
