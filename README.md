@@ -4,11 +4,11 @@
 
 <p align="center">
   <a href="https://mshawkysabae.github.io/"><strong>Mohamed Shawky Sabae</strong></a>
-  &nbsp;·&nbsp;
+   · 
   <a href="https://graphics.cs.uni-tuebingen.de/team/person?name=Philipp%20Langsteiner"><strong>Philipp Langsteiner</strong></a>
-  &nbsp;·&nbsp;
+   · 
   <a href="https://graphics.cs.uni-tuebingen.de/team/person?name=Jan-Niklas%20Dihlmann"><strong>Jan-Niklas Dihlmann</strong></a>
-  &nbsp;·&nbsp;
+   · 
   <a href="https://graphics.cs.uni-tuebingen.de/team/person?name=Hendrik%20Lensch"><strong>Hendrik Lensch</strong></a>
 </p>
 
@@ -17,7 +17,7 @@
 <p align="center"><strong>ICLR 2027</strong></p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/arXiv-2606.28635-b31b1b?logo=arxiv&logoColor=white" alt="arXiv"></a>
+  <a href="https://arxiv.org/abs/2606.28635"><img src="https://img.shields.io/badge/arXiv-2606.28635-b31b1b?logo=arxiv&logoColor=white" alt="arXiv:2606.28635"></a>
   <a href="https://mshawkysabae.github.io/projects/aegir/"><img src="https://img.shields.io/badge/Project-Page-1f6feb?logo=githubpages&logoColor=white" alt="Project page"></a>
   <img src="https://img.shields.io/badge/Python-3.8-3776ab?logo=python&logoColor=white" alt="Python 3.8">
   <img src="https://img.shields.io/badge/PyTorch-2.4.1-ee4c2c?logo=pytorch&logoColor=white" alt="PyTorch 2.4.1">
@@ -69,10 +69,10 @@ The scene is represented with 2D Gaussians that carry base colour, roughness and
 
 The code was developed with Python 3.8, PyTorch 2.4.1 and CUDA 11.8 on an NVIDIA RTX 4090 (24 GB) under Linux.
 
-The three submodules are CUDA extensions that are compiled during installation, which needs two things that the PyTorch wheels do not contain:
+The three vendored CUDA extensions are compiled during installation. Building them requires the following tools in addition to the PyTorch wheels.
 
 - the CUDA toolkit with the `nvcc` compiler, in the CUDA version of the PyTorch build (11.8). Check with `nvcc --version`. Without a system installation, it can be added to the conda environment after creating it: `conda install -c "nvidia/label/cuda-11.8.0" cuda-toolkit`.
-- a C++ compiler supported by that CUDA version (GCC 11 or older for CUDA 11.8).
+- a C++ compiler supported by that CUDA version, such as GCC 11 on Linux.
 
 ```bash
 git clone https://github.com/cgtuebingen/AEGIR.git aegir && cd aegir
@@ -83,7 +83,7 @@ conda activate aegir
 pip install submodules/diff-surfel-rasterization submodules/simple-knn submodules/raytracing
 ```
 
-The ray tracer build uses a system installation of [Eigen](https://eigen.tuxfamily.org) when it finds one and otherwise downloads Eigen 3.3.7, which needs network access.
+The ray tracer build uses a system installation of [Eigen](https://libeigen.gitlab.io/) when it finds a supported version and otherwise downloads Eigen 3.3.7, which needs network access.
 
 Rendering, the demos and the relighting evaluation denoise their output with the OptiX denoiser of [Mitsuba 3](https://github.com/mitsuba-renderer/mitsuba3) (`cuda_ad_rgb` variant), which needs an OptiX-capable NVIDIA driver. Training does not use Mitsuba.
 
@@ -93,10 +93,10 @@ The video scripts encode MP4 files with [FFmpeg](https://ffmpeg.org) (`libx264`)
 
 **Load checkpoints (`*.pth`, `*.ckpt`) and emitter files (`*.map`) only from sources you trust.** They are pickle files, and loading a crafted one can run arbitrary code on your machine.
 
-AEGIR loads its own checkpoints, emitter files and object checkpoints in PyTorch's restricted mode (`weights_only=True`), which accepts tensors, numbers and strings only. This is a safeguard and not a guarantee: the pinned PyTorch 2.4.1 has a known vulnerability that lets a crafted file run code even in restricted mode ([CVE-2025-32434](https://github.com/pytorch/pytorch/security/advisories/GHSA-53q9-r3pm-6pq6), fixed in PyTorch 2.6.0). The pin is kept because the results were produced with this version. Two kinds of file skip the restricted mode altogether:
+AEGIR loads its own checkpoints, emitter files and object checkpoints in PyTorch's restricted mode (`weights_only=True`), which restricts the types it can deserialize. The pinned PyTorch 2.4.1 has a known vulnerability that lets a crafted file run code even in restricted mode ([CVE-2025-32434](https://github.com/pytorch/pytorch/security/advisories/GHSA-53q9-r3pm-6pq6), fixed in PyTorch 2.6.0). The pin is kept because the results were produced with this version.
 
-- the DN-Splatter checkpoint passed as `--dn_splatter_checkpoint` is always loaded without restrictions;
-- a checkpoint that the restricted mode refuses (object checkpoints of other codebases, AEGIR checkpoints written by an earlier version of this code) is loaded when the environment variable `AEGIR_TRUST_CHECKPOINTS=1` is set.
+- DN-Splatter checkpoints passed via `--dn_splatter_checkpoint` always load without restrictions.
+- If restricted mode rejects a trusted legacy AEGIR or object checkpoint, `AEGIR_TRUST_CHECKPOINTS=1` disables restricted loading for all checkpoints and emitter files opened by the command.
 
 The saved configuration (`cfg_args`) is plain text and is read without executing it.
 
@@ -128,7 +128,7 @@ Optional per-image inputs are read from folders next to the image folder, with t
 
 ### Preparing a scene
 
-AEGIR starts from posed images and needs a geometry initialisation and material priors that are produced outside this repository.
+AEGIR starts from posed images and requires a geometry checkpoint produced outside this repository. Material priors can also be provided.
 
 **1. Poses and point cloud.** `transforms_train.json` and `transforms_test.json` follow the Nerfstudio convention: intrinsics at the top level (`fl_x`, `fl_y`, `cx`, `cy`, `w`, `h`, or only `camera_angle_x`), and one entry per image in `frames` with `file_path` and a 4×4 camera-to-world `transform_matrix` in the OpenGL camera convention (y up, z backwards). `points3d.ply` is a point cloud of the scene in the same world frame, for example from COLMAP or from back-projected depth.
 
@@ -146,9 +146,9 @@ ns-train dn-splatter \
     --orientation-method none --center-method none --auto-scale-poses False
 ```
 
-The last three options keep the scene in its original world frame, which AEGIR relies on: the checkpoint, the camera poses and the depth maps must share one coordinate system. The checkpoint to pass as `--dn_splatter_checkpoint` is `nerfstudio_models/step-000029999.ckpt` in the DN-Splatter output folder. ScanNet++ scenes can be trained with DN-Splatter's own `scannetpp` data parser instead of `normal-nerfstudio`.
+The last three options keep the checkpoint, camera poses and depth maps in the same world frame, as AEGIR requires. Pass the resulting DN-Splatter checkpoint to `--dn_splatter_checkpoint`. For a 30,000-step run, this is typically `nerfstudio_models/step-000029999.ckpt` in the DN-Splatter output folder. ScanNet++ scenes can be trained with DN-Splatter's own `scannetpp` data parser instead of `normal-nerfstudio`.
 
-**3. Depth maps.** `depth/<image_name>.npy` holds one `float32` array of shape `H×W` per image with the depth along the camera z-axis in scene units, rendered from the geometry initialisation; zeros mark invalid pixels. The maps place the initial emitters in 3D and may have a lower resolution than the images.
+**3. Depth maps.** `depth/<image_name>.npy` holds one `float32` array of shape `H×W` per image with the depth along the camera z-axis in scene units, rendered from the geometry initialisation. Zeros mark invalid pixels. The maps place the initial emitters in 3D and may have a lower resolution than the images.
 
 **4. Material priors.** Run the inverse renderer of [DiffusionRenderer](https://research.nvidia.com/labs/toronto-ai/DiffusionRenderer/) ([code](https://github.com/nv-tlabs/cosmos-transfer1-diffusion-renderer), `cosmos_predict1/diffusion/inference/inference_inverse_renderer.py`) on the input images and store its base colour, roughness and metallic outputs as 8-bit images in `albedo_prior/`, `roughness_prior/` and `metallic_prior/`, each with the file name of its input image. They act as soft priors during optimisation and are resized to the image resolution when loaded. Views without a prior image are trained without the prior, and a warning lists how many are affected.
 
@@ -159,9 +159,9 @@ python train.py -s <scene_dir> -m <output_dir> --dataset hypersim \
     --dn_splatter_checkpoint <dn_splatter_checkpoint.ckpt>
 ```
 
-High-resolution captures such as the ScanNet++ iPhone frames (1920×1440) need half resolution on a 24 GB GPU; add `-r 2` to the training command.
+High-resolution captures such as the ScanNet++ iPhone frames (1920×1440) may require half resolution on a 24 GB GPU. Add `-r 2` to the training command to downsample by a factor of two.
 
-The defaults are the configuration described in the paper: 20,000 iterations, of which the first 15,000 optimise geometry, materials and emitters jointly and the last 5,000 refine the emitters only. Every hyperparameter is a command-line flag; see [`arguments/__init__.py`](arguments/__init__.py).
+The defaults are the configuration described in the paper: 20,000 iterations, of which the first 15,000 optimise geometry, materials and emitters jointly and the last 5,000 refine the emitters only. Training hyperparameters are available as command-line flags in [`arguments/__init__.py`](arguments/__init__.py).
 
 `run.sh` runs training, evaluation of the held-out views and, optionally, a fly-through video:
 
@@ -179,7 +179,7 @@ python render.py -m <output_dir> --eval --skip_train
 python render_video.py -m <output_dir>
 ```
 
-`render.py` writes `<output_dir>/test/ours_<iteration>/` with one folder per buffer (`render`, `base_color`, `roughness`, `metallic`, `rend_normal`, `diffuse`, `specular`, `light_direct`, `light_indirect`, `visibility`) and `test/nvs_results.json`. `--test_stride N` renders every N-th test view only; the stride is recorded in `test_stride.json` in the same folder, and the albedo evaluation reads it from there. Scripts that load a trained model reuse the settings saved at training time unless a flag is given explicitly.
+`render.py` writes `<output_dir>/test/ours_<iteration>/` with one folder per buffer (`render`, `base_color`, `roughness`, `metallic`, `rend_normal`, `diffuse`, `specular`, `light_direct`, `light_indirect`, `visibility`). It writes aggregate metrics to `<output_dir>/test/nvs_results.json`. Use `--test_stride N` to render every N-th test view. Albedo evaluation reads the stride and view count from `test_stride.json` in the iteration folder. Scripts that load a trained model reuse the settings saved at training time unless a flag is given explicitly.
 
 Further evaluation scripts are in [`eval/`](eval):
 
@@ -199,9 +199,9 @@ python eval/eval_relighting.py -m <output_dir> --lights <lights.json> --gt_dir <
 ## Editing demos
 
 ```bash
-# Interactive viewer: edit, add and move emitters, insert objects (open http://localhost:8080;
-# on a remote machine forward the port with: ssh -L 8080:localhost:8080 <host>).
-# The viewer accepts connections from its own machine only; --host 0.0.0.0 opens it to the network.
+# Interactive viewer: edit, add and move emitters or insert objects.
+# Open http://localhost:8080. For a remote viewer, forward its port with ssh -L 8080:localhost:8080 <host>.
+# The viewer listens on localhost by default. Use --host 0.0.0.0 to listen on all interfaces.
 python demos/interactive_demo.py -m <output_dir>
 
 # Relighting sweep and a tour through the recovered buffers, as videos
@@ -248,15 +248,17 @@ submodules/           2D Gaussian rasterizer, simple-knn, mesh ray tracer
 
 ## Citation
 
+BibTeX for the [arXiv preprint](https://arxiv.org/abs/2606.28635).
+
 ```bibtex
 @misc{sabae2026aegirmodelingareaemitters,
-      title={AEGIR: Modeling Area Emitters for Indoor Inverse Rendering using Gaussian Splatting}, 
+      title={AEGIR: Modeling Area Emitters for Indoor Inverse Rendering using Gaussian Splatting},
       author={Mohamed Shawky Sabae and Philipp Langsteiner and Jan-Niklas Dihlmann and Hendrik Lensch},
       year={2026},
       eprint={2606.28635},
       archivePrefix={arXiv},
       primaryClass={cs.CV},
-      url={https://arxiv.org/abs/2606.28635}, 
+      url={https://arxiv.org/abs/2606.28635},
 }
 ```
 
@@ -266,7 +268,7 @@ This work has been supported by the Deutsche Forschungsgemeinschaft (DFG) – EX
 
 <p align="center">
   <a href="https://uni-tuebingen.de/en/"><img src="assets/readme/logo_uni_tuebingen.png" alt="University of Tübingen" height="56"></a>
-  &nbsp;&nbsp;&nbsp;&nbsp;
+      
   <a href="https://imprs.is.mpg.de/"><img src="assets/readme/logo_imprs_is.png" alt="International Max Planck Research School for Intelligent Systems (IMPRS-IS)" height="56"></a>
 </p>
 
