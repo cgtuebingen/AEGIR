@@ -6,6 +6,8 @@ import torch.nn as nn
 import torch.nn.functional as F
 from sklearn.cluster import DBSCAN
 
+from utils.general_utils import load_checkpoint
+
 
 class LocalAreaEmitters(torch.nn.Module):
     """Ellipsoidal area emitters with an anisotropic super-Gaussian angular emission profile.
@@ -740,7 +742,7 @@ class LocalAreaEmitters(torch.nn.Module):
         """Load emitter parameters from a checkpoint file, if it exists."""
         if not os.path.exists(path):
             return
-        checkpoint = torch.load(path, map_location=self.device)
+        checkpoint = load_checkpoint(path, map_location=self.device)
         if 'state_dict' in checkpoint:
             self.restore(checkpoint)
         else:

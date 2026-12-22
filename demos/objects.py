@@ -12,6 +12,8 @@ import os
 import numpy as np
 import torch
 
+from utils.general_utils import load_checkpoint
+
 GAUSSIAN_KEYS = ("xyz", "metallic", "roughness", "base_color", "features_dc",
                  "features_rest", "scaling", "rotation", "opacity")
 SPHERE_ALIASES = ("sphere", "mirror_ball", "chrome_ball", "ball")
@@ -127,7 +129,7 @@ def load_object(spec, *, radius=0.6, num_points=30000, min_opacity=0.2):
     if not os.path.isfile(spec):
         raise FileNotFoundError(
             f"Object checkpoint not found: {spec!r}. Use one of {SPHERE_ALIASES} or a checkpoint path.")
-    checkpoint = torch.load(spec, map_location="cpu", weights_only=False)
+    checkpoint = load_checkpoint(spec, map_location="cpu")
     state = checkpoint[0] if isinstance(checkpoint, (tuple, list)) and len(checkpoint) > 0 else checkpoint
     slots = _detect_layout(state)
     if slots is None:

@@ -14,6 +14,8 @@ from utils.general_utils import (
     build_scaling_rotation,
     get_expon_lr_func,
     inverse_sigmoid,
+    load_checkpoint,
+    to_builtin,
 )
 from utils.graphics_utils import BasicPointCloud
 from utils.sh_utils import RGB2SH, SH2RGB
@@ -845,7 +847,7 @@ class GaussianModel:
 
         if self.env_map is not None:
             save_path = path.replace('.ply', '1.map')
-            torch.save(self.env_map.capture(), save_path)
+            torch.save(to_builtin(self.env_map.capture()), save_path)
 
     def load_ply(self, path):
         """Load the Gaussians from a PLY and the emitters from `<name>1.map` when present."""
@@ -926,7 +928,7 @@ class GaussianModel:
 
         map_path = path.replace('.ply', '1.map')
         if os.path.exists(map_path):
-            map_ckpt = torch.load(map_path)
+            map_ckpt = load_checkpoint(map_path)
             self.env_map = LocalAreaEmitters(
                 num_lights=32,
                 pc_xyz=self._xyz,

@@ -21,7 +21,7 @@ from tqdm import tqdm
 from arguments import ModelParams, PipelineParams, OptimizationParams
 from gaussian_renderer import render_ir
 from scene import Scene, GaussianModel
-from utils.general_utils import safe_state
+from utils.general_utils import load_checkpoint, safe_state, to_builtin
 from utils.graphics_utils import visualize_virtual_light_sources, render_val_envmap
 from utils.image_utils import psnr, visualize_depth
 from utils.loss_utils import calculate_loss2
@@ -59,9 +59,11 @@ def training(dataset, opt, pipe, testing_iterations, checkpoint_iterations, chec
     scene = Scene(dataset, gaussians)
     gaussians.training_setup(opt)
     if checkpoint:
-        (model_params, first_iter) = torch.load(checkpoint, weights_only=False)
+        (model_params, first_iter) = load_checkpoint(checkpoint)
         gaussians.restore(model_params, opt)
     else:
+        # Nerfstudio checkpoints hold more than tensors, so this file is unpickled without
+        # restrictions: pass only a checkpoint you trained yourself or trust.
         checkpoint_args = torch.load(dn_splatter_checkpoint, weights_only=False)
         gaussians.restore_from_refgs(checkpoint_args, scene.getTrainCameras(), opt)
 
@@ -225,7 +227,7 @@ def training(dataset, opt, pipe, testing_iterations, checkpoint_iterations, chec
             if iteration in checkpoint_iterations:
                 print(f"\n[ITER {iteration}] Saving Checkpoint")
                 save_path = model_path + f"/chkpnt{iteration}.pth"
-                torch.save((gaussians.capture(), iteration), save_path)
+                torch.save(to_builtin((gaussians.capture(), iteration)), save_path)
 
             if iteration in testing_iterations:
                 psnr_test = evaluate_psnr(scene, render_ir, {

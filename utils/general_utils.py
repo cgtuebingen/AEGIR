@@ -9,6 +9,8 @@
 # For inquiries contact george.drettakis@inria.fr
 #
 
+import os
+import pickle
 import random
 
 import numpy as np
@@ -176,3 +178,42 @@ def quaternion_multiply(q1, q2):
     z = w1 * z2 + x1 * y2 - y1 * x2 + z1 * w2
 
     return torch.stack((w, x, y, z), dim=1)
+
+
+def to_builtin(obj):
+    """Copy of a nested checkpoint structure with NumPy scalars replaced by Python numbers
+    and NumPy arrays by tensors, so the saved file loads with `load_checkpoint`."""
+    if isinstance(obj, np.generic):
+        return obj.item()
+    if isinstance(obj, np.ndarray):
+        return torch.from_numpy(obj)
+    if isinstance(obj, dict):
+        return type(obj)((key, to_builtin(value)) for key, value in obj.items())
+    if isinstance(obj, (list, tuple)):
+        return type(obj)(to_builtin(value) for value in obj)
+    return obj
+
+
+def load_checkpoint(path, map_location=None):
+    """`torch.load` restricted to tensors and plain Python containers.
+
+    A checkpoint is a pickle file, and unpickling arbitrary objects can run code.
+    Files written by this repository hold tensors, numbers and strings only. A file
+    that holds anything else is refused unless the environment variable
+    `AEGIR_TRUST_CHECKPOINTS=1` is set, which loads it without restrictions.
+
+    The restricted mode is a safeguard, not a guarantee: PyTorch before 2.6.0, which
+    includes the pinned 2.4.1, can be made to run code by a crafted file even with
+    `weights_only=True` (CVE-2025-32434). Load files from trusted sources only.
+    """
+    if os.environ.get("AEGIR_TRUST_CHECKPOINTS") == "1":
+        return torch.load(path, map_location=map_location, weights_only=False)
+    try:
+        return torch.load(path, map_location=map_location, weights_only=True)
+    except pickle.UnpicklingError as err:
+        raise RuntimeError(
+            f"{path} could not be loaded in restricted mode: it is damaged or holds Python objects "
+            "other than tensors, numbers and strings (checkpoints of other codebases and AEGIR "
+            "checkpoints written before the restricted loader often do). Loading such a file can "
+            "run arbitrary code. If you trust where it comes from, set AEGIR_TRUST_CHECKPOINTS=1 "
+            f"and run again.\nOriginal error: {str(err).splitlines()[0]}") from err

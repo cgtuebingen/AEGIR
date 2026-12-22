@@ -1,3 +1,4 @@
+import ast
 import os
 import sys
 from argparse import ArgumentParser, Namespace
@@ -190,6 +191,45 @@ class OptimizationParams(ParamGroup):
         super().__init__(parser, "Optimization Parameters")
 
 
+class _NamedFloats(ast.NodeTransformer):
+    """Replace the bare names `inf` and `nan`, as printed by `repr(float)`, with float constants."""
+
+    def visit_Name(self, node):
+        if node.id in ("inf", "nan"):
+            return ast.copy_location(ast.Constant(float(node.id)), node)
+        return node
+
+
+def parse_cfg_args(text):
+    """Parse the `Namespace(key=value, ...)` text of a `cfg_args` file into a dict.
+
+    Only literal values (numbers, strings, booleans, None, lists, tuples, dicts) are
+    accepted, and nothing in the file is executed.
+    """
+    try:
+        node = ast.parse(text.strip(), mode="eval").body
+    except SyntaxError as err:
+        raise ValueError(f"cfg_args is not a Namespace(...) expression: {err}") from err
+    if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+            and node.func.id == "Namespace" and not node.args):
+        raise ValueError("cfg_args is not a Namespace(key=value, ...) expression")
+    cfg = {}
+    for keyword in node.keywords:
+        if keyword.arg is None:
+            raise ValueError("cfg_args must not use ** unpacking")
+        try:
+            cfg[keyword.arg] = ast.literal_eval(_NamedFloats().visit(keyword.value))
+        except (ValueError, SyntaxError) as err:
+            raise ValueError(f"cfg_args value of '{keyword.arg}' is not a literal") from err
+    return cfg
+
+
+def read_cfg_args(model_path):
+    """Return the training configuration saved in `<model_path>/cfg_args` as a dict."""
+    with open(os.path.join(model_path, "cfg_args")) as cfg_file:
+        return parse_cfg_args(cfg_file.read())
+
+
 def get_combined_args(parser: ArgumentParser):
     """Merge the command line with the `cfg_args` saved by `train.py`.
 
@@ -202,8 +242,7 @@ def get_combined_args(parser: ArgumentParser):
     cfg_path = os.path.join(args_cmdline.model_path or "", "cfg_args")
     if os.path.exists(cfg_path):
         print(f"Config file found: {cfg_path}")
-        with open(cfg_path) as cfg_file:
-            merged.update(vars(eval(cfg_file.read())))
+        merged.update(read_cfg_args(args_cmdline.model_path or ""))
     else:
         print(f"No config file at {cfg_path}; using defaults.")
     merged.update({k: v for k, v in vars(args_cmdline).items() if v is not None})

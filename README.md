@@ -67,10 +67,15 @@ The scene is represented with 2D Gaussians that carry base colour, roughness and
 
 ## Installation
 
-The code was developed with Python 3.8, PyTorch 2.4.1 and CUDA 11.8 on an NVIDIA RTX 4090 (24 GB).
+The code was developed with Python 3.8, PyTorch 2.4.1 and CUDA 11.8 on an NVIDIA RTX 4090 (24 GB) under Linux.
+
+The three submodules are CUDA extensions that are compiled during installation, which needs two things that the PyTorch wheels do not contain:
+
+- the CUDA toolkit with the `nvcc` compiler, in the CUDA version of the PyTorch build (11.8). Check with `nvcc --version`. Without a system installation, it can be added to the conda environment after creating it: `conda install -c "nvidia/label/cuda-11.8.0" cuda-toolkit`.
+- a C++ compiler supported by that CUDA version (GCC 11 or older for CUDA 11.8).
 
 ```bash
-git clone <this repository> aegir && cd aegir
+git clone https://github.com/cgtuebingen/AEGIR.git aegir && cd aegir
 conda env create --file environment.yml
 conda activate aegir
 
@@ -81,6 +86,19 @@ pip install submodules/diff-surfel-rasterization submodules/simple-knn submodule
 The ray tracer build uses a system installation of [Eigen](https://eigen.tuxfamily.org) when it finds one and otherwise downloads Eigen 3.3.7, which needs network access.
 
 Rendering, the demos and the relighting evaluation denoise their output with the OptiX denoiser of [Mitsuba 3](https://github.com/mitsuba-renderer/mitsuba3) (`cuda_ad_rgb` variant), which needs an OptiX-capable NVIDIA driver. Training does not use Mitsuba.
+
+The video scripts encode MP4 files with [FFmpeg](https://ffmpeg.org) (`libx264`), which `environment.yml` installs. Without it they still write the frames and skip the video.
+
+### Loading files from other people
+
+**Load checkpoints (`*.pth`, `*.ckpt`) and emitter files (`*.map`) only from sources you trust.** They are pickle files, and loading a crafted one can run arbitrary code on your machine.
+
+AEGIR loads its own checkpoints, emitter files and object checkpoints in PyTorch's restricted mode (`weights_only=True`), which accepts tensors, numbers and strings only. This is a safeguard and not a guarantee: the pinned PyTorch 2.4.1 has a known vulnerability that lets a crafted file run code even in restricted mode ([CVE-2025-32434](https://github.com/pytorch/pytorch/security/advisories/GHSA-53q9-r3pm-6pq6), fixed in PyTorch 2.6.0). The pin is kept because the results were produced with this version. Two kinds of file skip the restricted mode altogether:
+
+- the DN-Splatter checkpoint passed as `--dn_splatter_checkpoint` is always loaded without restrictions;
+- a checkpoint that the restricted mode refuses (object checkpoints of other codebases, AEGIR checkpoints written by an earlier version of this code) is loaded when the environment variable `AEGIR_TRUST_CHECKPOINTS=1` is set.
+
+The saved configuration (`cfg_args`) is plain text and is read without executing it.
 
 ## Data
 
@@ -161,7 +179,7 @@ python render.py -m <output_dir> --eval --skip_train
 python render_video.py -m <output_dir>
 ```
 
-`render.py` writes `<output_dir>/test/ours_<iteration>/` with one folder per buffer (`render`, `base_color`, `roughness`, `metallic`, `rend_normal`, `diffuse`, `specular`, `light_direct`, `light_indirect`, `visibility`) and `test/nvs_results.json`. Scripts that load a trained model reuse the settings saved at training time unless a flag is given explicitly.
+`render.py` writes `<output_dir>/test/ours_<iteration>/` with one folder per buffer (`render`, `base_color`, `roughness`, `metallic`, `rend_normal`, `diffuse`, `specular`, `light_direct`, `light_indirect`, `visibility`) and `test/nvs_results.json`. `--test_stride N` renders every N-th test view only; the stride is recorded in `test_stride.json` in the same folder, and the albedo evaluation reads it from there. Scripts that load a trained model reuse the settings saved at training time unless a flag is given explicitly.
 
 Further evaluation scripts are in [`eval/`](eval):
 
@@ -182,7 +200,8 @@ python eval/eval_relighting.py -m <output_dir> --lights <lights.json> --gt_dir <
 
 ```bash
 # Interactive viewer: edit, add and move emitters, insert objects (open http://localhost:8080;
-# on a remote machine forward the port with: ssh -L 8080:localhost:8080 <host>)
+# on a remote machine forward the port with: ssh -L 8080:localhost:8080 <host>).
+# The viewer accepts connections from its own machine only; --host 0.0.0.0 opens it to the network.
 python demos/interactive_demo.py -m <output_dir>
 
 # Relighting sweep and a tour through the recovered buffers, as videos

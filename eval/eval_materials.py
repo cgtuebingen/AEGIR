@@ -7,8 +7,10 @@ least-squares alignment to the ground truth and without alignment. Also fits
 the global per-channel albedo scale k (ground truth ~= k * prediction) in sRGB
 and in linear space.
 
-Test view i is matched to frame i of `<source_path>/transforms_test.json`; its
-ground truth is `<gt_albedo>/<basename of the frame's file_path>.png`.
+Test view i is matched to frame i * N of `<source_path>/transforms_test.json`,
+where N is the `--test_stride` of the render (1 by default), read from the
+`test_stride.json` that `render.py` writes next to the images; its ground truth
+is `<gt_albedo>/<basename of the frame's file_path>.png`.
 
     python render.py -m <model_dir> --eval --skip_train
     python eval/eval_materials.py -m <model_dir> --gt_albedo <gt_albedo_dir>
@@ -25,6 +27,7 @@ from PIL import Image
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+from arguments import read_cfg_args  # noqa: E402
 from lpipsPyTorch import lpips  # noqa: E402
 from utils.loss_utils import ssim as ssim_fn  # noqa: E402
 
@@ -41,15 +44,45 @@ def psnr_t(a, b):
 
 def cfg_source(run_dir):
     """Return the `source_path` stored in the `cfg_args` of a trained model."""
-    txt = open(os.path.join(run_dir, "cfg_args")).read()
-    tok = [t for t in txt.split(",") if "source_path" in t][0]
-    return tok.split("=")[1].strip().strip("'\"")
+    return read_cfg_args(run_dir)["source_path"]
 
 
-def load_gt_albedo(source_path, gt_albedo, stride):
+def latest_render(run_dir):
+    """Return the newest `test/ours_<N>` folder of a model with its `test_stride` and view count.
+
+    Both numbers come from the `test_stride.json` that `render.py` writes into the folder after
+    saving its images, so they always describe the images that are scored.
+    """
+    render_dirs = sorted(glob.glob(os.path.join(run_dir, "test", "ours_*", "base_color")),
+                         key=lambda p: int(p.split("ours_")[1].split(os.sep)[0]))
+    if not render_dirs:
+        raise RuntimeError(f"no test/ours_*/base_color in {run_dir} (render.py not run?)")
+    render_dir = os.path.dirname(render_dirs[-1])
+    meta_path = os.path.join(render_dir, "test_stride.json")
+    if not os.path.exists(meta_path):
+        raise RuntimeError(
+            f"{meta_path} is missing: the render was interrupted or made by an older render.py. "
+            "Run `render.py -m <model_dir> --eval --skip_train` again.")
+    with open(meta_path) as f:
+        meta = json.load(f)
+    stride, n_views = int(meta["test_stride"]), int(meta["n_views"])
+    missing = [i for i in range(n_views)
+               if not os.path.exists(os.path.join(render_dir, "base_color", f"{i:05d}.png"))]
+    if missing:
+        raise RuntimeError(
+            f"{render_dir}/base_color lacks {len(missing)} of the {n_views} views listed in "
+            "test_stride.json. Run render.py again.")
+    return render_dir, stride, n_views
+
+
+def load_gt_albedo(source_path, gt_albedo, stride, n_views):
     """Return one ground-truth albedo image (or None) per rendered test view, in render order."""
     frames = json.load(open(os.path.join(source_path, "transforms_test.json")))["frames"]
     frames = frames[::stride]   # render.py --test_stride renders this subset, in this order
+    if len(frames) != n_views:
+        raise RuntimeError(
+            f"the render holds {n_views} test views, but {source_path}/transforms_test.json gives "
+            f"{len(frames)} at stride {stride}: the dataset is not the one that was rendered.")
     gts = []
     for fr in frames:
         gp = os.path.join(gt_albedo, os.path.basename(fr["file_path"]))
@@ -59,16 +92,14 @@ def load_gt_albedo(source_path, gt_albedo, stride):
 
 
 @torch.no_grad()
-def albedo_metrics(run_dir, gts, keep=lambda i: True):
-    """Aligned and raw albedo PSNR/SSIM/LPIPS plus the global albedo scale over the test views."""
-    pred_dirs = sorted(glob.glob(os.path.join(run_dir, "test", "ours_*", "base_color")),
-                       key=lambda p: int(p.split("ours_")[1].split("/")[0]))
-    if not pred_dirs:
-        raise RuntimeError(f"no test/ours_*/base_color in {run_dir} (render.py not run?)")
+def albedo_metrics(render_dir, gts, keep=lambda i: True):
+    """Aligned and raw albedo PSNR/SSIM/LPIPS plus the global albedo scale over the views of
+    `render_dir` (a `test/ours_<N>` folder); `gts[i]` is the ground truth of view i."""
     pairs = []
-    for p in sorted(glob.glob(os.path.join(pred_dirs[-1], "*.png"))):
-        idx = int(os.path.basename(p)[:-4])
-        if idx >= len(gts) or gts[idx] is None or not keep(idx):
+    # Images with an index beyond `gts` are left over from an earlier render with more views.
+    for idx in range(len(gts)):
+        p = os.path.join(render_dir, "base_color", f"{idx:05d}.png")
+        if gts[idx] is None or not keep(idx):
             continue
         P = np.asarray(Image.open(p).convert("RGB"), np.float32) / 255.0
         G = gts[idx]
@@ -124,16 +155,15 @@ def main():
     res = {"model_path": run_dir}
     if args.stride > 1:
         res["subset_stride"] = args.stride
-    # Written by `render.py --test_stride N`: view i of the render is test frame i * N.
-    st = os.path.join(run_dir, "test", "test_stride.json")
-    stride = json.load(open(st))["test_stride"] if os.path.exists(st) else 1
+    # View i of the render is test frame i * stride.
+    render_dir, stride, n_views = latest_render(run_dir)
     res["test_stride"] = stride
-    gts = load_gt_albedo(src, args.gt_albedo, stride)
+    gts = load_gt_albedo(src, args.gt_albedo, stride, n_views)
     if not any(g is not None for g in gts):
         raise RuntimeError(f"no ground-truth albedo found in {args.gt_albedo}")
     k_sub = args.stride
     keep = (lambda i: i % k_sub == 0) if k_sub > 1 else (lambda i: True)
-    res.update(albedo_metrics(run_dir, gts, keep))
+    res.update(albedo_metrics(render_dir, gts, keep))
 
     out = args.out or os.path.join(run_dir, "albedo_metrics.json")
     os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)

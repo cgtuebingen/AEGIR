@@ -112,15 +112,19 @@ def render_sets(dataset: ModelParams, iteration: int, pipeline: PipelineParams, 
             render_set(dataset.model_path, "train", scene.loaded_iter, scene.getTrainCameras(), gaussians, pipeline, background)
 
         if not skip_test:
-            test_views = scene.getTestCameras()
-            stride = int(getattr(render_sets, "test_stride", 1))
-            if stride > 1:
-                # View i of the subset is frame i * stride of transforms_test.json.
-                test_views = test_views[::stride]
-                os.makedirs(os.path.join(dataset.model_path, "test"), exist_ok=True)
-                with open(os.path.join(dataset.model_path, "test", "test_stride.json"), "w") as f:
-                    json.dump({"test_stride": stride, "n_views": len(test_views)}, f)
+            # View i of the subset is frame i * stride of transforms_test.json.
+            stride = max(1, int(getattr(render_sets, "test_stride", 1)))
+            test_views = scene.getTestCameras()[::stride]
+            # `test_stride.json` describes the images of this iteration folder and is read by
+            # eval/eval_materials.py. It is removed before the images are overwritten and written
+            # again once all of them are saved, so it never describes images of another run.
+            meta_path = os.path.join(dataset.model_path, "test", f"ours_{scene.loaded_iter}", "test_stride.json")
+            if not args.no_save and os.path.exists(meta_path):
+                os.remove(meta_path)
             render_set(dataset.model_path, "test", scene.loaded_iter, test_views, gaussians, pipeline, background)
+            if not args.no_save:
+                with open(meta_path, "w") as f:
+                    json.dump({"test_stride": stride, "n_views": len(test_views)}, f)
 
 
 if __name__ == "__main__":

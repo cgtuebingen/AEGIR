@@ -7,6 +7,7 @@ and dragged around. Needs a CUDA GPU and `pip install viser`.
     python demos/interactive_demo.py -m <model_dir> --view_index 0 --port 8080
 
 From another machine: `ssh -L 8080:localhost:8080 <host>`, then open http://localhost:8080.
+The server listens on 127.0.0.1 only; pass `--host 0.0.0.0` to reach it without the tunnel.
 """
 
 import argparse
@@ -780,7 +781,9 @@ def main():
     parser.add_argument("--quality_res", default=QUALITY_MAX_DIM, type=int,
                         help="Longest side (px) of the settled / exported render.")
     parser.add_argument("--port", default=8080, type=int, help="Port of the viser server.")
-    parser.add_argument("--host", default="0.0.0.0", type=str, help="Address the viser server binds to.")
+    parser.add_argument("--host", default="127.0.0.1", type=str,
+                        help="Address the viser server binds to. The default accepts connections from this "
+                             "machine only; 0.0.0.0 exposes the viewer to the network.")
     parser.add_argument("--quiet", action="store_true", help="Accepted for consistency with the other scripts; no effect.")
     args = get_combined_args(parser)
 
