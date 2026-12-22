@@ -69,15 +69,26 @@ The scene is represented with 2D Gaussians that carry base colour, roughness and
 
 The code was developed with Python 3.8, PyTorch 2.4.1 and CUDA 11.8 on an NVIDIA RTX 4090 (24 GB) under Linux.
 
-The three vendored CUDA extensions are compiled during installation. Building them requires the following tools in addition to the PyTorch wheels.
+The three vendored CUDA extensions and [nvdiffrast](https://github.com/NVlabs/nvdiffrast) are compiled during installation. Building them requires the following tools in addition to the PyTorch wheels.
 
-- the CUDA toolkit with the `nvcc` compiler, in the CUDA version of the PyTorch build (11.8). Check with `nvcc --version`. Without a system installation, it can be added to the conda environment after creating it: `conda install -c "nvidia/label/cuda-11.8.0" cuda-toolkit`.
-- a C++ compiler supported by that CUDA version, such as GCC 11 on Linux.
+- the CUDA toolkit with the `nvcc` compiler, in the CUDA version of the PyTorch build (11.8). Check with `nvcc --version`.
+- a C++ compiler supported by that CUDA version, such as GCC 11 on Linux. Check with `gcc --version`.
+
+Both can be installed into the conda environment, as shown below. Skip that block when the system already provides them.
 
 ```bash
 git clone https://github.com/cgtuebingen/AEGIR.git aegir && cd aegir
 conda env create --file environment.yml
 conda activate aegir
+
+# CUDA 11.8 toolkit and GCC 11, only when the system does not provide them
+conda install -c "nvidia/label/cuda-11.8.0" cuda-toolkit
+conda install -c conda-forge gxx_linux-64=11
+conda deactivate && conda activate aegir    # activates the new compiler
+export CUDA_HOME=$CONDA_PREFIX              # build against the toolkit of the environment
+
+# nvdiffrast, built against the installed PyTorch
+pip install --no-build-isolation git+https://github.com/NVlabs/nvdiffrast.git@253ac4fcea7de5f396371124af597e6cc957bfae
 
 # 2D Gaussian rasterizer, k-nearest-neighbour helper and triangle-mesh ray tracer
 pip install submodules/diff-surfel-rasterization submodules/simple-knn submodules/raytracing

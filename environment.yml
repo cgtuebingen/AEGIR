@@ -27,4 +27,3 @@ dependencies:
       - ninja==1.13.0
       - mitsuba==3.6.1
       - viser==1.0.30
-      - git+https://github.com/NVlabs/nvdiffrast.git@253ac4fcea7de5f396371124af597e6cc957bfae
