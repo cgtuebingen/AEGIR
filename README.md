@@ -254,7 +254,7 @@ submodules/           2D Gaussian rasterizer, simple-knn, mesh ray tracer
 - [x] Evaluation scripts for materials, geometry and relighting.
 - [x] Interactive viewer for light editing and object insertion.
 - [x] Relighting and object-insertion demo videos.
-- [ ] Reproduce the numbers reported in the paper with the released configuration.
+- [ ] Check the released configuration against the numbers reported in the paper for any discrepancies.
 - [ ] Add the AEGIR-to-Mitsuba export and the Mitsuba-based evaluation.
 
 ## Citation
